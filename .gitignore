@@ -137,3 +137,10 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+# Compiled offline library and resumable download cache
+/web/library/
+/web/.library-*/
+/web/.library-publish.lock
+/data/.wiki-*/
+/data/.wiki.lock

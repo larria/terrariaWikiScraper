@@ -1,136 +1,77 @@
-# Terraria Wiki Scraper (Node.js)
+# 泰拉瑞亚离线维基
 
-这是一个基于 Node.js 原生 API 开发的 **Terraria (Wiki.gg)** 全站爬虫。它能够自动化抓取结构化的游戏数据（物品、NPC、掉落表等）以及非结构化的页面源码（攻略、背景故事等）。
+在游玩时按中文名、英文名和 Wiki 别名查找物品。可以沿着配方查看材料及制作站，在制作站条目里筛选产物，查找微光转化，按难度筛选 Boss 掉落，或从物品反查敌怪。收藏和最近查看保存在当前浏览器中。
 
-## 🚀 项目特点
+## 离线打开
 
-*   **零依赖**：基于 Node.js (v18+) 原生 `fetch` 和 `child_process` 实现，无需 `npm install` 任何第三方库。
-*   **双模抓取**：
-    *   **Cargo 模式**：利用 MediaWiki 的 Cargo 插件接口，像查询数据库一样批量导出结构化数据 (JSON)。
-    *   **Wikitext 模式**：利用 MediaWiki API 批量下载页面原始 Wikitext (TXT)。
-*   **智能防封**：
-    *   自动处理 `HTTP 429 (Too Many Requests)`，指数退避重试。
-    *   自动识别 Cargo 表字段（先嗅探后查询），解决 API 禁止通配符 `*` 的问题。
-    *   支持断点续传（跳过已存在文件）。
+需要 Node.js 22 或更高版本。浏览和构建使用 Node 内置模块，无需联网或安装 npm 依赖。
 
-## 🛠️ 环境要求
+```sh
+npm start
+```
 
-*   **Node.js**: Version **18.0.0** 或更高版本 (必须支持原生 `fetch`)。
-*   **网络**: 能够访问 `https://terraria.wiki.gg/` (如果网络环境特殊，请确保终端 Shell 已配置代理环境变量)。
+打开 [本地维基](http://127.0.0.1:4173/)。第一次启动会从仓库数据生成本地索引。也可以运行 `npm run build`，然后在浏览器中直接打开 `web/index.html`。要复制到另一台电脑，带走完整的 `web/` 目录。收藏依赖浏览器的本地存储，换浏览器、地址或打开方式会使用另一份存储。
 
-## 📂 项目结构
+按 `/` 或 `Ctrl/Cmd+K` 可聚焦搜索。输入后按方向键选择建议，按 Enter 打开选中条目或查看搜索结果。
+
+## 数据范围
+
+- `data/current.json` 记录官方中文 Wiki 首页标注的电脑版版本、Sitemap 检查时间和已采集页面。版本号表示官网首页标注的当前电脑版版本，具体页面的日期和覆盖范围以条目来源为准。
+- `data/cargo_tables/`、`data/raw_wikitext/` 和 `data/all_pages.json` 保存 2025 年 11 月 20 日入库的历史快照。旧配方和掉落在页面中单独标记，前代平台配方折叠显示。
+- 已采集页面解析正文、属性表、配方、制作站及掉落。历史文章提取可离线呈现的正文、标题、列表及内部链接。复杂 Lua 模板、交互表格、媒体等内容的覆盖随页面结构变化。每个条目可打开 Wiki 原文。
+
+## 更新 Wiki 数据
+
+联网时在项目根目录执行以下命令。安装依赖只供联网采集使用。
+
+```sh
+npm ci
+npm run wiki:update
+```
+
+| 命令 | 用途 |
+| --- | --- |
+| `npm run wiki:update -- --limit 120` | 更新最多 120 个页面并重建离线站 |
+| `npm run wiki:update -- "泰拉刃" "克苏鲁之眼"` | 按名称重新采集指定页面，即使 Sitemap 日期相同 |
+| `npm run wiki:update -- --all` | 处理 Sitemap 正文及指南中的全部待更新页面，首次运行可能耗时较长 |
+| `npm run wiki:fetch` | 只采集，默认最多 30 页 |
+| `npm run build` | 用当前文件重新解析历史数据、合并在线快照并生成离线站 |
+| `npm test` | 验证 Sitemap、版本、配方、掉落和 Wikitext 的解析 |
+
+更新器先检查 `robots.txt`，从中文 Sitemap 读取主命名空间及指南页面，优先处理常用条目，随后按 Sitemap 日期处理待更新页。检测到电脑版版本变化时，旧版采集的页面也会重新排队。脚本串行请求并处理 `Retry-After`。
+
+每批只替换成功采集的条目。中途出现请求或解析错误时，`wiki:update` 会用本批已保存的结果重建离线站，并返回退出码 2 表示采集未全部成功。再次运行原命令可以继续更新。返回 HTTP 404 或 410 的页面会保留旧快照，同版本同日期只自动检查一次，也可指定条目名称重查。已有浏览器页面可在更新后刷新读取新索引。
+
+## 项目结构
 
 ```text
-.
-├── main.js               # 【主入口】一键启动所有流程
-├── scraper.js            # 核心脚本1：抓取 Cargo 结构化数据 (Items, NPCs, Drops...)
-├── step1_get_map.js      # 核心脚本2：遍历全站获取所有页面标题列表
-├── step2_dump_text.js    # 核心脚本3：根据列表批量下载 Wikitext 源码
-├── data/                 # [自动生成] 数据存储目录
-│   ├── cargo_tables/     # 存放 JSON 格式的属性数据
-│   ├── raw_wikitext/     # 存放 TXT 格式的页面源码
-│   └── all_pages.json    # 全站页面标题索引
-└── README.md             # 说明文档
+pipeline/
+  fetch.mjs        读取站点版本、Sitemap、正文和精灵图
+  html.mjs         结构化解析已渲染 Wiki 页面
+  wikitext.mjs     清洗历史 Wikitext 和 Cargo 字段
+  build.mjs        合并来源及关联，生成检索索引和详情分片
+  update.mjs       串联采集和构建
+  serve.mjs        仅监听 127.0.0.1 的静态文件服务器
+  legacy/          已归档的原始 Node.js Cargo / Wikitext 爬虫
+data/
+  current.json     本次联网采集的结构化快照
+  cargo_tables/    历史 Cargo 快照
+  raw_wikitext/    历史文章源码
+  all_pages.json   历史页面标题列表
+web/
+  index.html       离线入口
+  app.js           搜索、分类、条目与收藏
+  style.css        界面样式
+  assets/          本地字体、森林封面与精灵图
+  library/         生成的网页索引及详情分片
 ```
 
-## ⚡️ 快速开始
+归档爬虫保留了仓库原有代码，可用于了解历史数据的生成方式。日常更新入口是 `npm run wiki:update`。与最新版站点的访问规则、公开 Sitemap 和限流相关的逻辑都在 `pipeline/fetch.mjs`。
 
-### 方式一：一键全量抓取（推荐）
+## 内容与素材
 
-直接运行主程序，它会按顺序自动执行三个阶段的任务：
+维基文字来自官方中文 Terraria Wiki，除另有说明外按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 提供。离线转换会重排正文、建立索引和内链。游戏画面与精灵图的权利归其各自权利人。
 
-```bash
-node main.js
-```
-
-*程序运行过程中会自动创建 `data` 目录，并在控制台输出实时进度。*
-
-### 方式二：分步手动执行
-
-如果你只需要某一部分数据，可以单独运行对应的脚本：
-
-**1. 获取结构化数据 (JSON)**
-抓取物品属性、怪物数值、合成表等数据库表格。
-```bash
-node scraper.js
-```
-
-**2. 构建全站地图**
-获取 Wiki 上所有页面的标题列表（生成 `data/all_pages.json`）。
-```bash
-node step1_get_map.js
-```
-
-**3. 下载页面文本**
-根据上一步生成的列表，批量下载页面的源代码。
-```bash
-node step2_dump_text.js
-```
-
----
-
-## 📊 输出数据说明
-
-### 1. `data/cargo_tables/*.json`
-这是最有价值的数据。文件名为表名，内容为对象数组。
-*   **Items.json**: 包含物品 ID、伤害、稀有度、买卖价格等。
-*   **NPCs.json**: 包含怪物血量、防御、AI 类型等。
-*   **Drops.json**: 包含怪物掉落物品的关联数据和概率。
-*   **Recipes.json**: 包含合成配方。
-
-**示例 (Items.json):**
-```json
-[
-  {
-    "_pageName": "泰拉刃",
-    "itemid": "757",
-    "name": "Terra Blade",
-    "damage": "115",
-    "rarity": "Yellow"
-  },
-  ...
-]
-```
-
-### 2. `data/raw_wikitext/*.txt`
-这是页面的原始维基代码。如果你需要提取“物品描述”、“攻略文本”或“更新历史”，需要解析这些文件。文件名已做去特殊字符处理（如 `:` 替换为 `_`）。
-
-**示例 (指南_史莱姆皇后攻略.txt):**
-```wikitext
-{{Guide/Loadout|...}}
-== 战斗 ==
-史莱姆皇后的攻击模式比较固定...
-```
-
----
-
-## ⚠️ 开发与迭代注意事项
-
-如果你计划维护或扩展此项目，请务必阅读以下内容：
-
-### 1. 关于 Cargo 查询策略 (scraper.js)
-*   **字段嗅探**: 代码中使用了 `action=cargofields` 先获取字段名，再拼接字段进行 `action=cargoquery`。
-    *   *原因*: Wiki.gg 禁用了 `SELECT *` 或 `fields=*` 的通配符查询，直接查询会报错 `MWException`。
-    *   *注意*: 如果某张表新增了字段，重新运行脚本会自动获取新字段，无需修改代码。
-
-### 2. 关于 429 限流 (Rate Limiting)
-*   **症状**: 控制台出现 `HTTP Error: 429`。
-*   **当前策略**: 代码中实现了“指数退避”机制（等待 10s -> 20s -> 30s）。
-*   **建议**: 如果数据量急剧增加导致频繁被封，建议：
-    *   增大 `CONFIG.delay`（当前为 1500ms）。
-    *   增大 `CONFIG.tableCooldown`（表与表之间的休息时间）。
-    *   在 `fetchApi` 函数中引入代理池（Proxy Pool）。
-
-### 3. 数据解析 (Next Step)
-本项目目前的产物是 **Raw Data** (JSON 和 Wikitext)。
-*   **JSON 数据**: 可以直接导入 MongoDB 或 SQLite 使用。
-*   **Wikitext 数据**: 目前还是纯文本。若要提取其中的结构化信息（如非 Cargo 存储的 InfoBox），建议引入 **`wikitextparser`** 或 **`mwparserfromhell`** 库进行二次清洗。
-
-### 4. 文件系统限制
-*   `raw_wikitext` 目录下可能会有 30,000+ 个小文件。
-*   *注意*: 在某些操作系统（如 Windows）上，打开包含数万个文件的文件夹可能会变卡。
-*   *未来优化*: 考虑将下载的文本直接存入 SQLite 数据库的一个大表中，而不是存为零散的 TXT 文件。
-
-## 📝 免责声明
-
-本项目仅用于学习交流及个人数据备份。请遵守 [Wiki.gg 的服务条款](https://wiki.gg/terms-of-service) 和 `robots.txt` 规定。请勿高频并发请求以避免对 Wiki 服务器造成压力。
+- 封面 `web/assets/forest.webp` 由森林条目的游戏截图裁切并转换而来。[森林条目](https://terraria.wiki.gg/zh/wiki/%E6%A3%AE%E6%9E%97)
+- 导航树和 Boss 图标取自官方中文 Wiki 首页。条目精灵图来自各页面的信息框。[官方中文 Wiki](https://terraria.wiki.gg/zh/)
+- 自托管字体 Bricolage Grotesque 和 Noto Serif SC 使用 SIL Open Font License，授权文件随 `web/assets/` 提供。

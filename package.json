@@ -1,11 +1,19 @@
 {
-    "name": "terraria-scraper",
-    "version": "1.0.0",
-    "scripts": {
-        "cargo": "node scraper.js",
-        "map": "node step1_get_map.js",
-        "text": "node step2_dump_text.js",
-        "start": "node main.js",
-        "clean": "rm -rf ./data"
-    }
+  "name": "terraria-offline-wiki",
+  "version": "2.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node pipeline/serve.mjs",
+    "build": "node pipeline/build.mjs",
+    "wiki:fetch": "node pipeline/fetch.mjs",
+    "wiki:update": "node pipeline/update.mjs",
+    "test": "node --test pipeline/*.test.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "robots-parser": "^3.0.1"
+  }
 }
